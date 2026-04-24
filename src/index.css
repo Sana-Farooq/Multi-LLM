@@ -110,3 +110,14 @@ code {
   background: var(--code-bg);
 } */
 @import "tailwindcss";
+
+
+textarea {
+  overflow-y: auto;
+  scrollbar-width: none; /* Firefox */
+  -ms-overflow-style: none; /* IE */
+}
+
+textarea::-webkit-scrollbar {
+  display: none; /* Chrome, Safari */
+}

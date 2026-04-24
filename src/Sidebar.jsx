@@ -1,5 +1,6 @@
 import { useState } from "react";
-
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { faTrash, faEllipsisVertical, faPlus } from "@fortawesome/free-solid-svg-icons";
 function Sidebar({
   chats,
   activeChatId,
@@ -55,7 +56,7 @@ function Sidebar({
           onClick={createNewChat}
           className="w-full flex items-center gap-2 px-3 py-2 rounded-lg border border-white/10 bg-white/5 hover:bg-white/10 transition"
         >
-          <span className="text-xs text-white/60">+ New Chat</span>
+          <span className="text-xs text-white/60"><FontAwesomeIcon icon={faPlus} /> New Chat</span>
         </button>
       </div>
 
@@ -69,7 +70,7 @@ function Sidebar({
         {chats.map((chat) => (
           <div
             key={chat.id}
-            className={`relative flex items-center justify-between px-3 py-2.5 rounded-lg cursor-pointer transition ${
+            className={`relative flex items-center justify-between px-3 py-1.5 rounded-lg cursor-pointer transition ${
               activeChatId === chat.id
                 ? "bg-purple-400 border border-purple-100"
                 : "hover:bg-purple-400"
@@ -83,10 +84,6 @@ function Sidebar({
               <p className="text-sm font-bold text-white/80 truncate">
                 {formatTitle(chat.title)}
               </p>
-
-              <p className="text-[12px] text-white/70">
-                {chat.messages.length} messages
-              </p>
             </div>
 
             {/* 3 DOTS */}
@@ -97,7 +94,7 @@ function Sidebar({
               }}
               className="text-white cursor-pointer"
             >
-              ⋮
+               <FontAwesomeIcon icon={faEllipsisVertical} />
             </button>
 
             {/* DROPDOWN */}
@@ -107,7 +104,7 @@ function Sidebar({
                   onClick={() => deleteChat(chat.id)}
                   className="px-4 py-2 text-xs text-red-400 cursor-pointer hover:bg-white/15  w-full text-left"
                 >
-                  🗑️ Delete Chat
+                  <FontAwesomeIcon icon={faTrash} /> Delete Chat
                 </button>
               </div>
             )}

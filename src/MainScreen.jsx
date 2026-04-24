@@ -1,8 +1,11 @@
 import { useState } from "react";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { faCopy, faArrowUp, faCheck } from "@fortawesome/free-solid-svg-icons";
 
 function MainScreen({ activeChat, setChats }) {
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
+  const [copiedId, setCopiedId] = useState(null);
 
   const sendMessage = async () => {
     if (!input.trim() || loading || !activeChat) return;
@@ -30,9 +33,9 @@ function MainScreen({ activeChat, setChats }) {
         headers: {
           "Content-Type": "application/json",
           Authorization:
-            "Bearer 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",
-          "HTTP-Referer": "http://localhost:5173", // optional but recommended
-          "X-Title": "My AI App", // optional
+            "Bearer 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",
+          "HTTP-Referer": "http://localhost:5173",
+          "X-Title": "My AI App",
         },
         body: JSON.stringify({
           model: "openai/gpt-4o-mini",
@@ -50,38 +53,25 @@ function MainScreen({ activeChat, setChats }) {
       });
 
       const data = await res.json();
-
+      console.log(data);
       const text =
         data?.choices?.[0]?.message?.content || "No response from AI";
-
       const aiMsg = { role: "ai", text };
 
-      // ✅ Add AI response to active chat
       setChats((prev) =>
         prev.map((chat) =>
           chat.id === activeChat.id
-            ? {
-                ...chat,
-                messages: [...chat.messages, aiMsg],
-              }
+            ? { ...chat, messages: [...chat.messages, aiMsg] }
             : chat,
         ),
       );
     } catch (err) {
       console.log(err);
-
-      const errorMsg = {
-        role: "ai",
-        text: "Error: AI request failed",
-      };
-
+      const errorMsg = { role: "ai", text: "Error: AI request failed" };
       setChats((prev) =>
         prev.map((chat) =>
           chat.id === activeChat.id
-            ? {
-                ...chat,
-                messages: [...chat.messages, errorMsg],
-              }
+            ? { ...chat, messages: [...chat.messages, errorMsg] }
             : chat,
         ),
       );
@@ -90,32 +80,27 @@ function MainScreen({ activeChat, setChats }) {
     setLoading(false);
   };
 
-  const copyText = async (text) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      alert("Copied!");
-    } catch (err) {
-      console.log("Copy failed", err);
-    }
+  const handleCopy = (text, id) => {
+    navigator.clipboard.writeText(text);
+    setCopiedId(id);
+    setTimeout(() => setCopiedId(null), 1500);
   };
 
   return (
     <main className="flex flex-col flex-1 overflow-hidden bg-[#09090f]">
-      {/* ── Messages Area ── */}
+      {/* Messages Area */}
       <div className="flex-1 overflow-y-auto px-6 py-6">
         {!activeChat || activeChat.messages.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full text-center gap-4">
             <div className="w-16 h-16 rounded-2xl bg-violet-500/20 flex items-center justify-center text-3xl mb-2">
               M
             </div>
-
             <h2
               className="text-2xl font-bold text-white"
               style={{ fontFamily: "'Syne', sans-serif" }}
             >
-              What’s on the agenda today?
+              What's on the agenda today?
             </h2>
-
             <p
               className="text-xs font-semibold tracking-widest text-white/30 mb-3 uppercase"
               style={{ fontFamily: "'Syne', sans-serif" }}
@@ -125,43 +110,70 @@ function MainScreen({ activeChat, setChats }) {
           </div>
         ) : (
           <div className="max-w-3xl mx-auto space-y-4">
-            {activeChat.messages.map((msg, i) => (
-              <div
-                key={i}
-                className={`relative group p-3 rounded-xl text-lg whitespace-pre-wrap leading-relaxed ${
-                  msg.role === "user"
-                    ? "bg-purple-400 text-white ml-auto"
-                    : "bg-white/5 text-white/80"
-                }`}
-              >
-                {/* COPY BUTTON */}
-                <button
-                  onClick={() => copyText(msg.text)}
-                  className="absolute top-4 right-2 z-10 text-xs px-2 py-1 rounded-md bg-black/30 text-white hover:bg-black/50 transition cursor-pointer"
-                >
-                  Copy
-                </button>
+            {activeChat.messages.map((msg, i) => {
+              const isUser = msg.role === "user";
+              const isCopied = copiedId === i;
 
-                {/* MESSAGE TEXT */}
+              return (
                 <div
-                  className="pr-10"
-                  dangerouslySetInnerHTML={{
-                    __html: msg.text
-                      .replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")
-                      .replace(/\n/g, "<br/>"),
-                  }}
-                />
-              </div>
-            ))}
+                  key={i}
+                  className={`flex flex-col w-full ${isUser ? "items-end" : "items-start"}`}
+                >
+                  {/* BUBBLE BOX */}
+                  <div
+                    className={`relative pr-16 rounded-xl px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap max-w-[70%]
+                      ${isUser ? "bg-purple-500 text-white" : "bg-white/5 text-white/80 w-full"}`}
+                  >
+                    <div
+                      dangerouslySetInnerHTML={{
+                        __html: msg.text
+                          .replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")
+                          .replace(/\n/g, "<br/>"),
+                      }}
+                    />
+
+                    {/* COPY BUTTON INSIDE AI BUBBLE */}
+                    {!isUser && (
+                      <div className="mt-3 flex">
+                        <button
+                          onClick={() => handleCopy(msg.text, i)}
+                          className="absolute top-2 right-2 text-xs flex items-center gap-1 px-2 py-1 rounded-lg text-white/40 hover:text-white hover:bg-white/10 cursor-pointer transition"
+                        >
+                          <FontAwesomeIcon icon={isCopied ? faCheck : faCopy} />
+                          {isCopied ? "Copied" : "Copy"}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* COPY BUTTON BELOW USER BUBBLE */}
+                  {isUser && (
+                    <div className="mt-1 flex">
+                      <button
+                        onClick={() => handleCopy(msg.text, i)}
+                        className="text-xs flex items-center gap-1 p-2 rounded-lg text-white hover:bg-white/40 cursor-pointer"
+                      >
+                        <FontAwesomeIcon icon={isCopied ? faCheck : faCopy} />
+                        {isCopied ? "Copied" : "Copy"}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
 
             {loading && (
-              <div className="text-white/40 text-sm">AI is thinking...</div>
+              <div className="flex items-center gap-1 px-4 py-3">
+                <span className="w-2 h-2 rounded-full bg-white/40 animate-bounce [animation-delay:0ms]"></span>
+                <span className="w-2 h-2 rounded-full bg-white/40 animate-bounce [animation-delay:150ms]"></span>
+                <span className="w-2 h-2 rounded-full bg-white/40 animate-bounce [animation-delay:300ms]"></span>
+              </div>
             )}
           </div>
         )}
       </div>
 
-      {/* ── Input Bar ── */}
+      {/* Input Bar */}
       <div className="border-t border-white/10 bg-[#0f0f18] px-6 py-8">
         <div className="max-w-2xl mx-auto">
           <div className="flex justify-between items-center bg-[#12121e] border border-white/10 rounded-2xl px-4 py-2 focus-within:border-violet-400 transition-colors">
@@ -169,16 +181,20 @@ function MainScreen({ activeChat, setChats }) {
               rows={1}
               value={input}
               onChange={(e) => setInput(e.target.value)}
+              onInput={(e) => {
+                e.target.style.height = "auto";
+                e.target.style.height =
+                  Math.min(e.target.scrollHeight, 96) + "px";
+              }}
               placeholder="Ask Anything"
-              className="flex-1 bg-transparent outline-none resize-none text-white/80 text-sm leading-relaxed placeholder:text-white/20"
+              className="flex-1 bg-transparent outline-none resize-none text-white/80 text-sm leading-relaxed placeholder:text-white/20 overflow-y-auto max-h-24"
             />
-
             <button
               onClick={sendMessage}
               disabled={!input.trim() || loading}
-              className="w-9 h-9 p-2 rounded-xl flex items-center justify-center font-extrabold shrink-0 bg-purple-400 text-black text-3xl hover:bg-purple-500 hover:text-white disabled:opacity-40 transition-all cursor-pointer"
+              className="w-9 h-9 p-2 rounded-full flex items-center justify-center font-extrabold shrink-0 bg-purple-400 text-white hover:bg-purple-500 hover:text-white disabled:opacity-40 transition-all cursor-pointer"
             >
-              {loading ? "..." : "↑"}
+              {loading ? "..." : <FontAwesomeIcon icon={faArrowUp} />}
             </button>
           </div>
         </div>
