@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faCopy, faArrowUp, faCheck } from "@fortawesome/free-solid-svg-icons";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 
-function MainScreen({ activeChat, setChats }) {
+function MainScreen({ activeChat, setChats, onOpenSidebar }) {
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [copiedId, setCopiedId] = useState(null);
@@ -10,68 +12,183 @@ function MainScreen({ activeChat, setChats }) {
   const sendMessage = async () => {
     if (!input.trim() || loading || !activeChat) return;
 
-    const userMsg = { role: "user", text: input };
     const currentInput = input;
     setInput("");
     setLoading(true);
 
+    const userMsg = {
+      role: "user",
+      text: currentInput,
+    };
+
+    // 1. Add user message
     setChats((prev) =>
-      prev.map((chat) =>
-        chat.id === activeChat.id
-          ? {
-              ...chat,
-              title: chat.title || currentInput.trim().slice(0, 35),
-              messages: [...chat.messages, userMsg],
-            }
-          : chat,
-      ),
+      prev.map((chat) => {
+        if (chat.id !== activeChat.id) return chat;
+
+        const isFirstMessage = chat.messages.length === 0;
+
+        return {
+          ...chat,
+          title: isFirstMessage ? currentInput.trim().slice(0, 35) : chat.title,
+          messages: [...chat.messages, userMsg],
+        };
+      }),
     );
-
     try {
-      const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization:
-            "Bearer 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",
-          "HTTP-Referer": "http://localhost:5173",
-          "X-Title": "My AI App",
+      const baseMessages = [
+        ...activeChat.messages.map((m) => ({
+          role: m.role === "ai" ? "assistant" : "user",
+          content: m.text,
+        })),
+        {
+          role: "user",
+          content: currentInput,
         },
-        body: JSON.stringify({
-          model: "openai/gpt-4o-mini",
-          messages: [
-            ...activeChat.messages.map((m) => ({
-              role: m.role === "ai" ? "assistant" : "user",
-              content: m.text,
-            })),
-            {
-              role: "user",
-              content: currentInput,
-            },
-          ],
-        }),
-      });
+      ];
 
-      const data = await res.json();
-      console.log(data);
-      const text =
-        data?.choices?.[0]?.message?.content || "No response from AI";
-      const aiMsg = { role: "ai", text };
+      // =========================
+      // 1. CALL 3 MODELS
+      // =========================
+      const apiKey = import.meta.env.VITE_API_KEY;
+      const [gptRes, geminiRes, llamaRes] = await Promise.all([
+        fetch("https://openrouter.ai/api/v1/chat/completions", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${apiKey}`,
+          },
+          body: JSON.stringify({
+            model: "openai/gpt-4o-mini",
+            messages: baseMessages,
+          }),
+        }).then((r) => r.json()),
+
+        fetch("https://openrouter.ai/api/v1/chat/completions", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${apiKey}`,
+          },
+          body: JSON.stringify({
+            model: "google/gemini-2.0-flash-001",
+            messages: baseMessages,
+          }),
+        }).then((r) => r.json()),
+
+        fetch("https://openrouter.ai/api/v1/chat/completions", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${apiKey}`,
+          },
+          body: JSON.stringify({
+            model: "meta-llama/llama-3.1-8b-instruct",
+            messages: baseMessages,
+          }),
+        }).then((r) => r.json()),
+      ]);
+
+      const gpt = gptRes?.choices?.[0]?.message?.content || "";
+      const gemini = geminiRes?.choices?.[0]?.message?.content || "";
+      const llama = llamaRes?.choices?.[0]?.message?.content || "";
+
+      // =========================
+      // 2. JUDGE MODEL (FINAL ANSWER)
+      // =========================
+
+      const judgePrompt = `
+You are an expert AI system that merges multiple AI model responses into a single high-quality answer.
+
+You will be given 3 responses from different AI models:
+
+Response 1:
+${gpt}
+
+Response 2:
+${gemini}
+
+Response 3:
+${llama}
+
+Your task is to create ONE final answer by intelligently combining the best parts of all responses.
+
+STRICT RULES:
+- Do NOT mention or refer to AI models in any way
+- Do NOT say "GPT", "Gemini", or "Llama"
+- Remove repetition, but KEEP all useful and important details
+- Preserve depth, explanations, and reasoning
+- If any response is weak or incorrect, improve or replace it using better logic
+- Merge overlapping ideas smoothly without losing meaning
+- Ensure the answer is complete and well-explained (do NOT shorten unnecessarily)
+- Prefer clarity, accuracy, and usefulness over brevity
+
+OUTPUT STYLE:
+- Well-structured paragraphs
+- Clear flow of explanation
+- Natural human-like writing
+- Informative and detailed
+- Not too short, not overly long
+`;
+
+      const judgeRes = await fetch(
+        "https://openrouter.ai/api/v1/chat/completions",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${apiKey}`,
+          },
+          body: JSON.stringify({
+            model: "openai/gpt-4o-mini",
+            messages: [
+              {
+                role: "user",
+                content: judgePrompt,
+              },
+            ],
+          }),
+        },
+      );
+
+      const judgeData = await judgeRes.json();
+
+      const finalText =
+        judgeData?.choices?.[0]?.message?.content ||
+        "No final response generated";
+
+      // =========================
+      // 3. ADD FINAL AI RESPONSE
+      // =========================
+
+      const aiMsg = {
+        role: "ai",
+        text: finalText,
+      };
 
       setChats((prev) =>
         prev.map((chat) =>
           chat.id === activeChat.id
-            ? { ...chat, messages: [...chat.messages, aiMsg] }
+            ? {
+                ...chat,
+                messages: [...chat.messages, aiMsg],
+              }
             : chat,
         ),
       );
     } catch (err) {
-      console.log(err);
-      const errorMsg = { role: "ai", text: "Error: AI request failed" };
+      const errorMsg = {
+        role: "ai",
+        text: "Error: Multi-LLM request failed",
+      };
+
       setChats((prev) =>
         prev.map((chat) =>
           chat.id === activeChat.id
-            ? { ...chat, messages: [...chat.messages, errorMsg] }
+            ? {
+                ...chat,
+                messages: [...chat.messages, errorMsg],
+              }
             : chat,
         ),
       );
@@ -88,6 +205,48 @@ function MainScreen({ activeChat, setChats }) {
 
   return (
     <main className="flex flex-col flex-1 overflow-hidden bg-[#09090f]">
+      {/* Mobile top bar */}
+      <div className="flex items-center gap-3 px-4 py-3 border-b border-white/10 bg-[#0f0f18] md:hidden">
+        <button
+          onClick={onOpenSidebar}
+          className="w-8 h-8 flex items-center justify-center rounded-lg bg-purple-400 
+           text-white hover:text-white hover:bg-white/10 transition cursor-pointer"
+        >
+          <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
+            <rect
+              x="2"
+              y="4"
+              width="14"
+              height="1.5"
+              rx="0.75"
+              fill="currentColor"
+            />
+            <rect
+              x="2"
+              y="8.25"
+              width="14"
+              height="1.5"
+              rx="0.75"
+              fill="currentColor"
+            />
+            <rect
+              x="2"
+              y="12.5"
+              width="14"
+              height="1.5"
+              rx="0.75"
+              fill="currentColor"
+            />
+          </svg>
+        </button>
+        <span
+          className="text-white text-sm font-semibold"
+          style={{ fontFamily: "'Syne', sans-serif" }}
+        >
+          {activeChat?.title || "New Chat"}
+        </span>
+      </div>
+
       {/* Messages Area */}
       <div className="flex-1 overflow-y-auto px-6 py-6">
         {!activeChat || activeChat.messages.length === 0 ? (
@@ -121,17 +280,44 @@ function MainScreen({ activeChat, setChats }) {
                 >
                   {/* BUBBLE BOX */}
                   <div
-                    className={`relative pr-16 rounded-xl px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap max-w-[70%]
-                      ${isUser ? "bg-purple-500 text-white" : "bg-white/5 text-white/80 w-full"}`}
+                    className={`relative pr-16 rounded-xl px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap 
+                      ${isUser ? "bg-purple-500 text-white self-end" : "bg-white/5 text-white/80 w-full"}`}
                   >
-                    <div
-                      dangerouslySetInnerHTML={{
-                        __html: msg.text
-                          .replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")
-                          .replace(/\n/g, "<br/>"),
+                    <ReactMarkdown
+                      remarkPlugins={[remarkGfm]}
+                      components={{
+                        table({ children }) {
+                          return (
+                            <div className="overflow-x-auto my-3">
+                              <table className="table-auto border-collapse border border-white/20 w-full">
+                                {children}
+                              </table>
+                            </div>
+                          );
+                        },
+                        thead({ children }) {
+                          return (
+                            <thead className="bg-white/10">{children}</thead>
+                          );
+                        },
+                        th({ children }) {
+                          return (
+                            <th className="border border-white/20 px-3 py-2 text-left font-semibold">
+                              {children}
+                            </th>
+                          );
+                        },
+                        td({ children }) {
+                          return (
+                            <td className="border border-white/20 px-3 py-2">
+                              {children}
+                            </td>
+                          );
+                        },
                       }}
-                    />
-
+                    >
+                      {msg.text}
+                    </ReactMarkdown>
                     {/* COPY BUTTON INSIDE AI BUBBLE */}
                     {!isUser && (
                       <div className="mt-3 flex">
@@ -174,12 +360,18 @@ function MainScreen({ activeChat, setChats }) {
       </div>
 
       {/* Input Bar */}
-      <div className="border-t border-white/10 bg-[#0f0f18] px-6 py-8">
+      <div className=" px-6 pt-4 pb-11">
         <div className="max-w-2xl mx-auto">
           <div className="flex justify-between items-center bg-[#12121e] border border-white/10 rounded-2xl px-4 py-2 focus-within:border-violet-400 transition-colors">
             <textarea
               rows={1}
               value={input}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  sendMessage();
+                }
+              }}
               onChange={(e) => setInput(e.target.value)}
               onInput={(e) => {
                 e.target.style.height = "auto";
@@ -192,7 +384,7 @@ function MainScreen({ activeChat, setChats }) {
             <button
               onClick={sendMessage}
               disabled={!input.trim() || loading}
-              className="w-9 h-9 p-2 rounded-full flex items-center justify-center font-extrabold shrink-0 bg-purple-400 text-white hover:bg-purple-500 hover:text-white disabled:opacity-40 transition-all cursor-pointer"
+              className="w-9 h-9 p-2 rounded-full flex items-center justify-center font-extrabold shrink-0 bg-purple-400 text-white hover:bg-purple-500 hover:text-white disabled:opacity-40 transition-all cursor-pointer  disabled:hover:bg-purple-400 disabled:hover:text-white"
             >
               {loading ? "..." : <FontAwesomeIcon icon={faArrowUp} />}
             </button>
